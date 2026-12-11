@@ -3,6 +3,7 @@ import { FIELDS, effective, orderedPhotos, problems, titleOf, low, norm } from '
 import { makeZip, readZip } from '../src/zip.js';
 import { savedFolder, allowed, install } from '../src/update.js';
 
+const PANEL = location.search === '?panel';   // floating over Facebook
 const VERSION = chrome.runtime.getManifest().version;
 const S = { tab: 'listings', listings: [], jobs: [], account: null, update: '', selected: new Set(), q: '', owner: '', status: '', mode: 'active', pick: new Set(), scanJob: '' };
 
@@ -85,7 +86,9 @@ function render() {
   root.replaceChildren(
     h('header', {},
       h('div', { class: 'bar' }, h('img', { src: '../icons/128.png', alt: '' }), h('b', {}, 'Sub'),
-        h('div', { class: 'who' }, S.account ? S.account.name : 'Not logged in to Facebook')),
+        h('div', { class: 'who' }, S.account ? S.account.name : 'Not logged in to Facebook'),
+        btn(PANEL ? 'Open in tab' : 'Open in sidebar', guard(() => ask('openIn', { where: PANEL ? 'tab' : 'panel' }))),
+        PANEL && btn('×', guard(() => ask('closePanel')), 'x', { 'aria-label': 'Close Sub', title: 'Close' })),
       h('nav', {}, tab('listings', 'Listings'), tab('import', 'Import'), tab('activity', 'Activity'), tab('help', 'Help'))),
     h('main', {},
       S.update && h('div', { class: 'strip' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `Sub ${S.update} is ready`), btn('Update', guard(update), 'primary'))),
@@ -190,10 +193,10 @@ function jobDialog(type, list) {
   dialog(false, close => h('div', { class: 'stack' }, h('h2', {}, text), about && h('p', {}, about),
     again.length ? h('p', { class: 'warntext' }, `${plural(again.length, 'listing')} may already be on this account, so this could create duplicates.`) : '',
     bad.length ? h('p', { class: 'badtext' }, `Edit these first, because details are missing: ${bad.map(titleOf).join(', ')}.`) : '',
-    t.view,
+    type !== 'delete' && t.view,   // deleting always starts right away
     h('div', { class: 'row' }, h('span', { class: 'grow' }), btn('Cancel', close),
       btn(type === 'delete' ? 'Delete from Facebook' : type === 'post' ? 'Post' : 'Repost', guard(async () => {
-        await ask('addJob', { job: { type, listingIds: list.map(l => l.id), ...t.read() } });
+        await ask('addJob', { job: { type, listingIds: list.map(l => l.id), ...(type === 'delete' ? {} : t.read()) } });
         close();
         S.selected.clear();
         S.tab = 'activity';
@@ -402,7 +405,7 @@ function help() {
 async function update() {
   if (S.jobs.some(j => j.status === 'running')) throw new Error('Wait for the current job to finish, then update.');
   const folder = await savedFolder();
-  if (await allowed(folder)) await install(folder, toast);
+  if (await allowed(folder).catch(() => false)) await install(folder, toast);
   else await chrome.tabs.create({ url: chrome.runtime.getURL('ui/update.html') });
 }
 async function report() {

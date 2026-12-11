@@ -277,7 +277,7 @@ function summary() {
   for (const e of $$('span,p,h2', main)) {
     const v = norm(textOf(e));
     if (!v || v.length > 200) continue;
-    if (/^(?:[A-Z]{2,3}\s?\$?|\$)\s*\d[\d,]*(?:\.\d{1,2})?$/.test(v)) set('price', v);
+    if (/^(?:[A-Z]{2,3}\s?\$?|[$£€])\s*\d[\d,]*(?:\.\d{1,2})?$/.test(v)) set('price', v);
     set('mileage', v.match(/(?:driven|mileage)\s*[: ]\s*([\d,]+)\s*(?:miles?|km|kilomet)/i)?.[1]);
     set('transmission', v.match(/\b((?:automatic|manual) transmission)\b/i)?.[1]);
     set('exterior_color', v.match(/exterior\s+colou?r\s*:\s*(.*?)(?:\s*·\s*interior|$)/i)?.[1]);

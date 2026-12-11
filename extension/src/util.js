@@ -36,7 +36,7 @@ export function parseNumber(value) {
 
 export function cleanTitle(value) {
   let t = norm(value).split(/\s+[·•|]\s+/)[0];
-  t = t.split(/,\s*(?=(?:MAD|USD|CAD|PKR|GBP|EUR|\$|Active\b|Sold\b|Pending\b|Available\b|Listed\s+on\b|\d[\d,.]*\s+clicks?\b))/i)[0];
+  t = t.split(/,\s*(?=(?:MAD|USD|CAD|PKR|GBP|EUR|[$£€]|Active\b|Sold\b|Pending\b|Available\b|Listed\s+on\b|\d[\d,.]*\s+clicks?\b))/i)[0];
   return t.replace(/^[ ,]+|[ ,]+$/g, '');
 }
 
@@ -62,7 +62,7 @@ export function parseCard(card) {
     make = words.slice(0, n).join(' ');
     model = words.slice(n).join(' ');
   }
-  const price = (combined.match(/(?:(?:MAD|USD|CAD|PKR|GBP|EUR|Rs\.?)\s*\$?\s*|\$\s*)[\d,]+(?:\.\d{1,2})?/i) || [''])[0];
+  const price = (combined.match(/(?:(?:MAD|USD|CAD|PKR|GBP|EUR|Rs\.?)\s*\$?\s*|[$£€]\s*)[\d,]*\d(?:\.\d{1,2})?/i) || [''])[0];
   const listed = (combined.match(/\bListed\s+on\s+([^\n|·,]+)/i) || ['', ''])[1];
   const clicks = [...new Set([...combined.matchAll(/([\d,.]+)\s*([kKmM]?)\s+clicks?\s+on\s+(?:the\s+)?listing\b/gi)]
     .map(x => Math.round(Number(x[1].replace(/,/g, '')) * ({ k: 1e3, m: 1e6 }[x[2].toLowerCase()] || 1))))];

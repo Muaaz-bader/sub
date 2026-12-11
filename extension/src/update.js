@@ -8,10 +8,11 @@ const KEY = 'updateFolder';
 export const newer = (a, b) => { const [x, y] = [a, b].map(v => String(v).replace(/^v/, '').split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 
 export async function latestRelease() {
-  const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { cache: 'no-store' });
-  if (!r.ok) throw new Error('Could not check for updates. Try again later.');
-  const release = await r.json();
-  return { version: String(release.tag_name || '').replace(/^v/, ''), asset: (release.assets || []).find(a => a.name === 'Sub.zip') };
+  // The "latest" link forwards to the newest version. Unlike GitHub's API it has no hourly limit.
+  const r = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest`, { cache: 'no-store' }).catch(() => null);
+  const version = r?.ok && (r.url.match(/\/releases\/tag\/v([\d.]+)$/) || [])[1];
+  if (!version) throw new Error('Could not check for updates. Try again later.');
+  return { version, url: `https://github.com/${UPDATE_REPO}/releases/download/v${version}/Sub.zip` };
 }
 
 export const savedFolder = () => db.get('blobs', KEY).catch(() => null);
@@ -21,6 +22,15 @@ async function write(folder, name, data) {
   const w = await (await folder.getFileHandle(name, { create: true })).createWritable();
   await w.write(data);
   await w.close();
+}
+/** Chrome is slow to write script files, so unchanged ones are skipped. */
+async function same(folder, name, blob) {
+  try {
+    const now = await (await folder.getFileHandle(name)).getFile();
+    if (now.size !== blob.size) return false;
+    const [a, b] = await Promise.all([now, blob].map(async x => new Uint8Array(await x.arrayBuffer())));
+    return a.every((v, i) => v === b[i]);
+  } catch { return false; }
 }
 /** True only for the folder Chrome is really running Sub from. */
 async function isOurs(folder) {
@@ -42,16 +52,11 @@ export async function useFolder(picked) {
 
 export async function install(folder, progress) {
   progress('Downloading...');
-  const { version, asset } = await latestRelease();
+  const { version, url } = await latestRelease();
   if (!newer(version, VERSION)) throw new Error('You already have the latest version.');
-  if (!asset) throw new Error('The new version is not ready yet. Try again later.');
-  const r = await fetch(asset.url, { headers: { Accept: 'application/octet-stream' }, cache: 'no-store' });
+  const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error('The download failed. Try again later.');
   const file = await r.blob(), damaged = new Error('The download is damaged. Try again.');
-  if (asset.digest?.startsWith('sha256:')) {
-    const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
-    if (asset.digest !== `sha256:${sum}`) throw damaged;
-  }
   const zip = await readZip(file), files = new Map();
   for (const [name, get] of zip) {
     if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(name)) throw damaged;
@@ -59,13 +64,14 @@ export async function install(folder, progress) {
   }
   const m = files.has('manifest.json') ? JSON.parse(await files.get('manifest.json').text()) : {};
   if (m.name !== 'Sub' || m.version !== version) throw damaged;
-  progress('Installing...');
   // The manifest goes last: Sub restarts only once everything else is in place.
-  for (const name of [...[...files.keys()].filter(n => n !== 'manifest.json'), 'manifest.json']) {
+  const names = [...[...files.keys()].filter(n => n !== 'manifest.json'), 'manifest.json'];
+  for (const [i, name] of names.entries()) {
+    progress(`Installing ${i + 1} of ${names.length}...`);
     const path = name.split('/'), leaf = path.pop();
     let dir = folder;
     for (const p of path) dir = await dir.getDirectoryHandle(p, { create: true });
-    await write(dir, leaf, files.get(name));
+    if (!await same(dir, leaf, files.get(name))) await write(dir, leaf, files.get(name));
   }
   progress('Restarting Sub...');
   chrome.runtime.sendMessage({ from: 'app', op: 'restart' }).catch(() => {});

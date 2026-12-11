@@ -6,7 +6,6 @@ def shot(name, w=380, h=800):
     time.sleep(.5); open(os.path.join(os.environ['SHOTS'], name + '.png'), 'wb').write(base64.b64decode(d.execute_cdp_cmd('Page.captureScreenshot', {})['data']))
 def click(text):
     d.execute_script('const b=[...document.querySelectorAll("button")].filter(x=>x.textContent.trim()===arguments[0]&&x.getClientRects().length);if(!b.length)throw Error("no button "+arguments[0]);b.pop().click()', text); time.sleep(.7)
-check('icon opens the side panel', run('return [(await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick,(await chrome.sidePanel.getOptions({})).path]') == [True, 'ui/app.html'])
 shot('empty')
 j = run('return chrome.runtime.sendMessage({from:"app",op:"addJob",job:{type:"import",mode:"both"}})')['value']
 time.sleep(7)

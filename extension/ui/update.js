@@ -16,7 +16,7 @@ $('go').onclick = async () => {
       catch (e) { folder = null; $('go').textContent = 'Choose folder and update'; throw e; }
     } else folder = await useFolder(await showDirectoryPicker({ id: 'sub', mode: 'readwrite', startIn: 'documents' }));
     await install(folder, t => { $('status').textContent = t; });
-    $('status').textContent = 'Updated. Sub is restarting. Click the Sub icon to open it again.';
+    $('status').textContent = 'Updated. Sub is restarting.';
   } catch (e) {
     $('status').textContent = e.name === 'AbortError' ? 'No folder was chosen.' : e.message;
     $('go').disabled = false;

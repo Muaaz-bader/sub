@@ -6,13 +6,80 @@ import { newer, latestRelease } from './update.js';
 const UI = chrome.runtime.getURL('ui/');
 const VERSION = chrome.runtime.getManifest().version;
 
-// Sub lives in Chrome's side panel, next to whatever tab is open.
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// ---- where Sub shows: floating over the Facebook page, or in its own tab ----
+const APP = UI + 'app.html';
+const isFacebook = t => /^https:\/\/([\w-]+\.)*facebook\.com\//.test(t?.url || '');
+const store = async (key, other) => (await chrome.storage.local.get(key))[key] ?? other;
+/** Runs in the Facebook tab. The frame floats above the page, so Facebook keeps its full width. */
+function frame(src, show) {
+  const old = document.getElementById('sub-panel');
+  old?.remove();
+  if (show === 'toggle') show = !old;
+  if (!show) return false;
+  const f = document.createElement('iframe');
+  f.id = 'sub-panel';
+  f.title = 'Sub';
+  f.src = src;
+  f.style.cssText = 'all:initial;position:fixed;top:0;right:0;width:400px;max-width:100vw;height:100vh;border:0;z-index:2147483647;box-shadow:0 0 24px #0006;background:#fff';
+  document.documentElement.append(f);
+  return true;
+}
+async function draw(tabId, show) {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: frame, args: [APP + '?panel', show] });
+  const rest = (await store('panels', [])).filter(i => i !== tabId);
+  await chrome.storage.local.set({ panels: r.result ? [...rest, tabId] : rest });
+}
+async function openTab() {
+  const [tab] = await chrome.tabs.query({ url: APP });
+  if (tab) { await chrome.tabs.update(tab.id, { active: true }); await chrome.windows.update(tab.windowId, { focused: true }); }
+  else await chrome.tabs.create({ url: APP });
+}
+async function openPanel() {
+  const tab = (await chrome.tabs.query({ url: 'https://*.facebook.com/*' })).filter(t => t.id !== jobs.work?.tabId).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+  if (!tab) {
+    const made = await chrome.tabs.create({ url: 'https://www.facebook.com/marketplace/you/selling' });
+    await chrome.storage.local.set({ panels: [...await store('panels', []), made.id] });   // drawn once it loads
+    return;
+  }
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  await draw(tab.id, true);
+}
+async function iconClicked(tab) {
+  if (await store('openIn', 'panel') === 'tab') return openTab();
+  if (isFacebook(tab) && tab.id !== jobs.work?.tabId) return draw(tab.id, 'toggle');
+  return openPanel();
+}
+chrome.action.onClicked.addListener(tab => iconClicked(tab).catch(e => { db.log('open', e.message); openTab(); }));
+chrome.notifications.onClicked.addListener(async () => ((await store('openIn', 'panel')) === 'tab' ? openTab() : openPanel()).catch(() => {}));
+// Facebook reloads (for example when switching accounts) must not close Sub.
+chrome.tabs.onUpdated.addListener(async (id, info, tab) => {
+  if (info.status === 'complete' && isFacebook(tab) && (await store('panels', [])).includes(id)) draw(id, true).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener(async id => {
+  const panels = await store('panels', []);
+  if (panels.includes(id)) await chrome.storage.local.set({ panels: panels.filter(i => i !== id) });
+});
+chrome.runtime.onInstalled.addListener(() => {});   // makes Chrome start this worker right after an update
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.set({ panels: [] }));
+/** After an update Sub comes back where it was. */
+async function reopen() {
+  for (const id of await store('panels', [])) draw(id, true).catch(() => {});
+  if (await store('reopenTab', false)) { await chrome.storage.local.remove('reopenTab'); await openTab(); }
+}
+/** Earlier versions could leave the price inside the model name. */
+async function cleanModels() {
+  if (await store('modelsCleaned', false)) return;
+  const fix = o => { for (const k of ['model', 'title']) if (o?.[k]) o[k] = o[k].replace(/,\s*(?:[A-Z]{2,3}\s*)?[$£€]\s*\d.*$/, ''); };
+  for (const l of await db.all('listings')) await db.update('listings', l.id, x => { fix(x.details); fix(x.edits); });
+  await chrome.storage.local.set({ modelsCleaned: true });
+}
 
 async function checkUpdate() {
+  await chrome.storage.local.set({ updateCheckedAt: Date.now() });   // also after a failure, so it never retries every minute
   const { version: latest } = await latestRelease();
   const update = newer(latest, VERSION) ? latest : '';
-  await chrome.storage.local.set({ update, updateCheckedAt: Date.now() });
+  await chrome.storage.local.set({ update });
   return update;
 }
 /** The Update file replaces this folder on disk; notice that and restart into the new version. */
@@ -20,11 +87,12 @@ async function reloadIfReplaced() {
   if (jobs.isBusy()) return;
   try {
     const m = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
-    if (newer(m.version, VERSION)) { await chrome.storage.local.set({ update: '' }); chrome.runtime.reload(); }
+    if (newer(m.version, VERSION)) { await chrome.storage.local.set({ update: '', reopenTab: (await chrome.tabs.query({ url: APP })).length > 0 }); chrome.runtime.reload(); }
   } catch { /* files are being replaced right now */ }
 }
 
-const ready = jobs.recover().catch(e => db.log('start', e.message));
+const ready = jobs.recover().then(cleanModels).catch(e => db.log('start', e.message));
+ready.then(reopen).catch(() => {});
 ready.then(() => jobs.tick());
 chrome.alarms.create('tick', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(async () => {
@@ -46,6 +114,13 @@ const fromApp = {
   account: currentAccount,
   addJob: m => jobs.addJob(m.job),
   restart: reloadIfReplaced,
+  closePanel: (m, sender) => draw(sender.tab.id, false),
+  openIn: async (m, sender) => {
+    const here = sender.tab;
+    await chrome.storage.local.set({ openIn: m.where === 'tab' ? 'tab' : 'panel' });
+    if (m.where === 'tab') { await openTab(); if (isFacebook(here)) await draw(here.id, false); }
+    else { await openPanel(); if (here?.url?.startsWith(APP)) await chrome.tabs.remove(here.id); }
+  },
   cancelJob: m => jobs.cancelJob(m.id),
   checkUpdate: async () => { await reloadIfReplaced(); return checkUpdate(); },
 };
@@ -54,6 +129,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.from === 'page') { if (jobs.work && sender.tab?.id === jobs.work.tabId) handler = fromPage[m.op]; }
   else if (m.from === 'app' && sender.url?.startsWith(UI)) handler = fromApp[m.op];
   if (!handler) { if (m.from) reply({ error: 'Sub is not running a job.' }); return; }
-  ready.then(() => handler(m)).then(value => reply({ value: value ?? null }), e => reply({ error: e.message || String(e) }));
+  ready.then(() => handler(m, sender)).then(value => reply({ value: value ?? null }), e => reply({ error: e.message || String(e) }));
   return true;
 });
