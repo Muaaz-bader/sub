@@ -8,7 +8,7 @@ A Chrome extension that imports, posts, reposts and deletes Facebook Marketplace
 2. Right-click it and choose **Extract All**.
 3. Open **Setup** and follow the steps it shows.
 
-When a new version is out, Sub shows an **Update** button.
+When a new version is out, Sub says so. Double-click **Update Sub** on the desktop to install it.
 
 ## Release a new version
 

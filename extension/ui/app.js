@@ -1,7 +1,6 @@
 import * as db from '../src/db.js';
 import { FIELDS, effective, orderedPhotos, problems, titleOf, low, norm } from '../src/util.js';
 import { makeZip, readZip } from '../src/zip.js';
-import { savedFolder, allowed, install } from '../src/update.js';
 
 const PANEL = location.search === '?panel';   // floating over Facebook
 const VERSION = chrome.runtime.getManifest().version;
@@ -91,7 +90,7 @@ function render() {
         PANEL && btn('×', guard(() => ask('closePanel')), 'x', { 'aria-label': 'Close Sub', title: 'Close' })),
       h('nav', {}, tab('listings', 'Listings'), tab('import', 'Import'), tab('activity', 'Activity'), tab('help', 'Help'))),
     h('main', {},
-      S.update && h('div', { class: 'strip' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `Sub ${S.update} is ready`), btn('Update', guard(update), 'primary'))),
+      S.update && h('div', { class: 'strip' }, h('b', {}, `Sub ${S.update} is ready`), h('div', {}, 'Double-click “Update Sub” on your desktop. Sub restarts by itself.')),
       ({ listings, import: importTab, activity, help })[S.tab]()));
   busy(live, item);
   if (keepFocus) { const f = document.getElementById(keepFocus); f?.focus(); try { f?.setSelectionRange(caret, caret); } catch { /* not text */ } }
@@ -399,14 +398,8 @@ function help() {
       h('p', { class: 'soft' }, 'It includes recent steps, errors, listing names and pictures of the Facebook page where a job failed. It has no passwords.'),
       h('div', {}, btn('Download report', guard(report), 'primary'))),
     h('div', { class: 'panel' }, h('h2', {}, 'Updates'), h('p', {}, `You have Sub ${VERSION}.`),
-      h('div', {}, btn('Check for updates', guard(async () => { const u = await ask('checkUpdate'); await load(); toast(u ? `Sub ${u} is ready. Click Update.` : 'You have the latest version.'); })))),
+      h('div', {}, btn('Check for updates', guard(async () => { const u = await ask('checkUpdate'); await load(); toast(u ? `Sub ${u} is ready. Double-click “Update Sub” on your desktop.` : 'You have the latest version.'); })))),
   ];
-}
-async function update() {
-  if (S.jobs.some(j => j.status === 'running')) throw new Error('Wait for the current job to finish, then update.');
-  const folder = await savedFolder();
-  if (await allowed(folder).catch(() => false)) await install(folder, toast);
-  else await chrome.tabs.create({ url: chrome.runtime.getURL('ui/update.html') });
 }
 async function report() {
   const { shots = [] } = await chrome.storage.local.get('shots');

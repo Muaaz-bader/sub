@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as jobs from './jobs.js';
 import { currentAccount } from './browser.js';
-import { newer, latestRelease } from './update.js';
+import { UPDATE_REPO } from './config.js';
 
 const UI = chrome.runtime.getURL('ui/');
 const VERSION = chrome.runtime.getManifest().version;
@@ -75,9 +75,14 @@ async function cleanModels() {
   await chrome.storage.local.set({ modelsCleaned: true });
 }
 
+const newer = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+/** Only looks for a newer version. The "Update Sub" desktop shortcut installs it. */
 async function checkUpdate() {
   await chrome.storage.local.set({ updateCheckedAt: Date.now() });   // also after a failure, so it never retries every minute
-  const { version: latest } = await latestRelease();
+  // The "latest" link forwards to the newest version. Unlike GitHub's API it has no hourly limit.
+  const r = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest`, { cache: 'no-store' }).catch(() => null);
+  const latest = r?.ok && (r.url.match(/\/releases\/tag\/v([\d.]+)$/) || [])[1];
+  if (!latest) throw new Error('Could not check for updates. Try again later.');
   const update = newer(latest, VERSION) ? latest : '';
   await chrome.storage.local.set({ update });
   return update;
@@ -113,7 +118,6 @@ const fromPage = {
 const fromApp = {
   account: currentAccount,
   addJob: m => jobs.addJob(m.job),
-  restart: reloadIfReplaced,
   closePanel: (m, sender) => draw(sender.tab.id, false),
   openIn: async (m, sender) => {
     const here = sender.tab;

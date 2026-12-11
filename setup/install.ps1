@@ -1,12 +1,11 @@
 # Installs or updates the Sub Chrome extension for the current Windows user.
-# The first run installs; later runs (the "Update Sub" desktop shortcut) update, as a backup to the Update button.
+# The first run installs; later runs (the "Update Sub" desktop shortcut) update.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $url = 'https://github.com/__REPO__/releases/latest/download/Sub.zip'
-# In Documents, because Chrome does not let Sub's Update button write to hidden folders.
-$base = Join-Path $(if ($env:SUB_TEST) { $env:SUB_TEST } else { [Environment]::GetFolderPath('MyDocuments') }) 'Sub Chrome'
+$base = Join-Path $env:LOCALAPPDATA 'Sub'
 $target = Join-Path $base 'extension'
 $first = -not (Test-Path (Join-Path $target 'manifest.json'))
 $temp = Join-Path $env:TEMP ('sub-' + [guid]::NewGuid().ToString('N'))
