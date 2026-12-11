@@ -1,0 +1,11 @@
+# Listings Sub must not miss: hidden by Facebook's filter, no photo on the card, or no year in the title.
+mock.LISTINGS['100000010'] = dict(mock.BASE, year='2019', make='Ford', model='Edge', price='$9,000', sold=0, pending=1)
+mock.LISTINGS['100000011'] = dict(mock.BASE, year='2017', make='Honda', model='Fit', price='$8,000', sold=0, noimg=1)
+mock.LISTINGS['100000012'] = dict(mock.BASE, year='2016', make='Toyota', model='Yaris', price='$6,000', sold=0, title='Clean little car')
+j = job({'type': 'scan', 'mode': 'active'}); check('scan finds all 6 active', len(j.get('result', [])) == 6, j)
+j = job({'type': 'import', 'mode': 'active'}, 400); l = L(); print(items(j))
+check('imports all 6 active', len(l) == 6 and len({x['fb'] for x in l}) == 6 and all(x['s'] == 'active' for x in l), [(x['fb'], x['s'], x['n']) for x in l])
+check('does not import the sold one', '100000003' not in {x['fb'] for x in l})
+y = next((x for x in l if x['fb'] == '100000012'), None)
+check('yearless title gets details from the form', y and y['d'].get('year') == '2016' and y['d'].get('make') == 'Toyota' and y['d'].get('model') == 'Yaris', y)
+print(run('return (await db.all("logs")).filter(x=>x.area==="import")'))
