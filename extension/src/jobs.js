@@ -42,6 +42,7 @@ export async function addJob(spec) {
   const job = { id: crypto.randomUUID(), type: spec.type, accountId: account.id, accountName: account.name, mode: spec.mode || '', keys: spec.keys || null,
     delayMs: Math.max(0, Number(spec.delayMs) || 0), nextAt: Math.max(now, Number(spec.runAt) || 0), createdAt: now, status: 'waiting', items };
   await db.put('jobs', job);
+  await db.log('jobs', `Added ${LABEL[job.type]} for ${items.length} item(s)`, { id: job.id, account: `...${account.id.slice(-4)}`, runAt: job.nextAt > now ? new Date(job.nextAt).toISOString() : 'now', delayMs: job.delayMs, mode: job.mode, keys: job.keys?.length });
   changed();
   tick();
   return job.id;
@@ -53,6 +54,7 @@ export async function cancelJob(id) {
     if (running?.id !== id) j.status = 'finished';
   });
   if (running?.id === id) { running.stopped = true; await work?.stop(); }
+  await db.log('jobs', `Stopped by the user: ${id}`);
   changed();
 }
 
@@ -90,6 +92,7 @@ export async function tick() {
         settle(job);
       });
       notify('Scheduled job missed', `${LABEL[j.type]} did not run because Chrome was closed.`);
+      await db.log('jobs', `Missed: ${LABEL[j.type]} was due ${new Date(j.nextAt).toISOString()} while Chrome was closed`);
     }
     await chrome.storage.local.set({ lastTick: now });
     for (;;) {
@@ -114,7 +117,7 @@ async function runItem(job) {
   await db.update('jobs', job.id, j => { j.status = 'running'; j.items[n].status = 'running'; j.items[n].message = 'Starting...'; });
   changed();
   const ctx = {
-    progress: message => { set('running', message); },
+    progress: message => { set('running', message); db.log(job.type, `${item.title}: ${message}`); },
     problem: async (title, e) => {
       await db.update('jobs', job.id, j => { (j.problems ||= []).push(`${title}: ${e.message}`); });
       await failure(job.type, title, e);
@@ -177,6 +180,7 @@ async function runItem(job) {
       if (job.type === 'post') await set('done', 'Posted.');
       else await set('check', `Posted, but the old listing was not deleted: ${e.message}`);
     } else await set(stopped ? 'stopped' : 'failed', stopped ? 'Stopped.' : e.message);
+    if (stopped) await db.log(job.type, `Stopped: ${item.title}`);
     if (!stopped) await failure(job.type, item.title, e);
     if (!stopped && job.type !== 'scan' && !(published && job.type === 'post')) notify(`${LABEL[job.type]}: ${item.title}`, published ? 'Posted, but the old listing needs checking.' : e.message);
   } finally {

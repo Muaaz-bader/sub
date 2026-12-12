@@ -12,7 +12,11 @@ for a in ('--host-resolver-rules=MAP *.facebook.com 127.0.0.1:8443,MAP *.fbcdn.n
 o.set_capability('acceptInsecureCerts', True)
 d = webdriver.Chrome(options=o); d.set_script_timeout(60)
 try:
-    ext = d.webextension.install(path=os.path.join(ROOT, 'extension')); ext = ext['extension'] if isinstance(ext, dict) else ext
+    EXT = os.path.join(ROOT, 'extension')
+    if os.environ.get('CARE'):   # customer care talks to the mock instead of Google
+        import shutil; EXT = shutil.copytree(EXT, os.path.join(tmp, 'extension'))
+        c = os.path.join(EXT, 'src', 'config.js'); import re; t = re.sub(r"SUPPORT_URL = '[^']*'", "SUPPORT_URL = 'https://www.facebook.com/care-relay'", open(c, encoding='utf-8').read()); open(c, 'w', encoding='utf-8').write(t)
+    ext = d.webextension.install(path=EXT); ext = ext['extension'] if isinstance(ext, dict) else ext
     d.get('https://www.facebook.com/')
     d.get(f'chrome-extension://{ext}/ui/app.html'); time.sleep(2); app = d.current_window_handle
     js = lambda code: d.execute_async_script('const done=arguments[arguments.length-1];(async()=>{const db=await import("../src/db.js");' + code + '})().then(v=>done({v}),e=>done({e:e.message}))')

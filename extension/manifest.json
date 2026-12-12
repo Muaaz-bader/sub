@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Sub",
-  "version": "1.3.1",
+  "version": "1.4.1",
   "description": "Import, post, repost and delete your Facebook Marketplace vehicle listings.",
   "web_accessible_resources": [{ "resources": ["ui/app.html"], "matches": ["https://*.facebook.com/*"] }],
   "minimum_chrome_version": "118",
   "permissions": ["scripting", "debugger", "cookies", "storage", "unlimitedStorage", "alarms", "notifications"],
-  "host_permissions": ["https://*.facebook.com/*", "https://*.fbcdn.net/*", "https://github.com/*"],
+  "host_permissions": ["https://*.facebook.com/*", "https://*.fbcdn.net/*", "https://github.com/*", "https://script.google.com/*", "https://script.googleusercontent.com/*"],
   "background": { "service_worker": "src/background.js", "type": "module" },
   "action": { "default_title": "Open Sub", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }

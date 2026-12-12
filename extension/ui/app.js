@@ -1,10 +1,22 @@
 import * as db from '../src/db.js';
 import { FIELDS, effective, orderedPhotos, problems, titleOf, low, norm } from '../src/util.js';
 import { makeZip, readZip } from '../src/zip.js';
+import { buildReport } from '../src/report.js';
+import { SETUP_URL, SUPPORT_URL } from '../src/config.js';
 
 const PANEL = location.search === '?panel';   // floating over Facebook
 const VERSION = chrome.runtime.getManifest().version;
-const S = { tab: 'listings', listings: [], jobs: [], account: null, update: '', selected: new Set(), q: '', owner: '', status: '', mode: 'active', pick: new Set(), scanJob: '' };
+const S = { tab: 'listings', listings: [], jobs: [], account: null, update: '', selected: new Set(), q: '', owner: '', status: '', mode: 'active', pick: new Set(), scanJob: '',
+  care: null, careText: '', carePics: [] };
+
+// Everything the user does and sees goes into the log, so one report shows where a problem is.
+const log = (message, extra) => db.log('ui', message, extra);
+addEventListener('error', e => log(`Page error: ${e.message}`, { at: `${e.filename}:${e.lineno}` }));
+addEventListener('unhandledrejection', e => log(`Page error: ${e.reason?.message || e.reason}`, { stack: String(e.reason?.stack || '').slice(0, 800) }));
+addEventListener('click', e => {
+  const b = e.target.closest?.('button, a, input[type=checkbox], input[type=radio]');
+  if (b) log(`Click: ${(b.getAttribute('aria-label') || b.textContent || b.closest('label')?.textContent || b.type).trim().slice(0, 80)}`, { tab: S.tab, panel: PANEL });
+}, true);
 
 /** Builds elements. Text is always set as text, so listing data can never run as code. */
 function h(tag, props = {}, ...kids) {
@@ -21,6 +33,7 @@ function h(tag, props = {}, ...kids) {
 const btn = (text, onclick, cls = '', props = {}) => h('button', { type: 'button', class: cls, onclick, ...props }, text);
 function toast(text) {
   document.getElementById('toast')?.remove();
+  log(`Shown: ${text}`);
   const t = h('div', { id: 'toast', role: 'status' }, text);
   document.body.append(t);
   setTimeout(() => t.remove(), Math.max(4000, text.length * 70));
@@ -78,7 +91,10 @@ function busy(job, item) {
 
 function render() {
   const keepFocus = document.activeElement?.id, caret = document.activeElement?.selectionStart, top = document.querySelector('main')?.scrollTop || 0;
-  const tab = (id, text) => h('button', { type: 'button', class: S.tab === id ? 'on' : '', 'aria-current': S.tab === id ? 'page' : null, onclick: () => { S.tab = id; render(); document.querySelector('main').scrollTop = 0; } }, text);
+  const tab = (id, text) => h('button', { type: 'button', class: S.tab === id ? 'on' : '', 'aria-current': S.tab === id ? 'page' : null, onclick: () => {
+    S.tab = id; render(); document.querySelector('main').scrollTop = 0;
+    if (id === 'help' && SUPPORT_URL) { ask('careCheck').catch(() => {}); if (S.care?.unread) ask('careSeen').catch(() => {}); }
+  } }, text);
   const live = S.jobs.find(j => j.status === 'running');
   const item = live?.items.find(i => i.status === 'running');
   const root = document.getElementById('app');
@@ -88,14 +104,23 @@ function render() {
         h('div', { class: 'who' }, S.account ? S.account.name : 'Not logged in to Facebook'),
         btn(PANEL ? 'Open in tab' : 'Open in sidebar', guard(() => ask('openIn', { where: PANEL ? 'tab' : 'panel' }))),
         PANEL && btn('×', guard(() => ask('closePanel')), 'x', { 'aria-label': 'Close Sub', title: 'Close' })),
-      h('nav', {}, tab('listings', 'Listings'), tab('import', 'Import'), tab('activity', 'Activity'), tab('help', 'Help'))),
+      h('nav', {}, tab('listings', 'Listings'), tab('import', 'Import'), tab('activity', 'Activity'), tab('help', S.care?.unread ? `Help (${S.care.unread})` : 'Help'))),
     h('main', {},
-      S.update && h('div', { class: 'strip' }, h('b', {}, `Sub ${S.update} is ready`), h('div', {}, 'Double-click “Update Sub” on your desktop. Sub restarts by itself.')),
+      S.update && h('div', { class: 'strip' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `Sub ${S.update} is ready`), btn('Update now', runUpdate, 'primary')), updateHelp()),
       ({ listings, import: importTab, activity, help })[S.tab]()));
   busy(live, item);
   if (keepFocus) { const f = document.getElementById(keepFocus); f?.focus(); try { f?.setSelectionRange(caret, caret); } catch { /* not text */ } }
   root.querySelector('main').scrollTop = top;
 }
+
+// ---- update ----
+// Setup registers sub-update: for this Windows user. It only starts the installed updater; the link carries nothing else.
+// The updater downloads the newest Setup and runs it, so the updater is renewed by every update.
+// If the button ever does nothing, downloading Setup again repairs everything.
+const runUpdate = () => { chrome.storage.local.set({ updateClickedAt: Date.now() }); location.href = 'sub-update:run'; };
+const getSetup = () => { log('Downloading Setup'); chrome.tabs.create({ url: SETUP_URL }); };
+const updateHelp = () => h('p', { class: 'soft' }, 'Click Update now, then Open when Chrome asks. Sub restarts by itself in about a minute. ',
+  h('span', { class: S.updateStuck ? 'warntext' : '' }, 'If nothing happens, '), btn('download Setup', getSetup, 'link'), ', extract it and open Setup.');
 
 // ---- listings ----
 const shown = () => S.listings.filter(l => (!S.owner || l.accountId === S.owner) && (!S.status || l.status === S.status)
@@ -242,6 +267,8 @@ function editDialog(id) {
   dialog(true, close => h('div', { class: 'stack' }, h('h2', {}, titleOf(l)),
     h('p', { class: 'soft' }, 'Changes are used when you post or repost. They do not change the listing that is on Facebook now.'),
     h('div', { class: 'row' }, h('h3', { class: 'grow' }, 'Photos'), h('span', { class: 'soft' }, 'Drag to reorder'), btn('Shuffle', shuffle)), gallery,
+    l.videos?.length ? [h('h3', {}, 'Videos'), h('div', { class: 'vids' }, l.videos.map((v, i) =>
+      photo(h('video', { controls: true, preload: 'metadata', 'aria-label': `Video ${i + 1}` }), `${l.id}/${v.id}`)))] : '',
     h('h3', {}, 'Details'), h('div', { class: 'fields' }, Object.entries(FIELDS).map(field)),
     h('div', { class: 'row' }, btn('Undo all edits', guard(async () => { await db.update('listings', id, x => { x.edits = {}; delete x.photoOrder; }); close(); await load(); }), 'link'),
       h('span', { class: 'grow' }), btn('Cancel', close), btn('Save', guard(async () => {
@@ -288,26 +315,26 @@ function importTab() {
             h('img', { class: 'pic', alt: '', src: c.image || '', onclick: toggle }),
             h('div', { class: 'body' }, h('b', {}, c.title), h('div', { class: 'line' }, h('span', {}, c.price), tag(c.status))));
         }))] : ''),
-    h('div', { class: 'panel' }, h('h2', {}, 'Open a Sub file'),
-      h('p', { class: 'soft' }, 'Add listings exported from another PC or Chrome profile. Listings you already have are skipped.'), h('div', {}, btn('Choose file', openFile))),
+    h('div', { class: 'panel' }, h('h2', {}, 'Move listings to another PC'),
+      h('p', {}, 'Download all your listings in one file, then open that file in Sub on the other PC or Chrome profile.'),
+      h('p', { class: 'soft' }, 'Listings that are already there are skipped.'),
+      h('div', { class: 'row' }, btn(`Download all ${plural(S.listings.length, 'listing')}`, () => exportDialog(S.listings), 'primary', { disabled: !S.listings.length }), btn('Open a Sub file', openFile))),
   ];
 }
 
 // ---- files ----
 function exportDialog(list) {
-  const vids = h('input', { type: 'checkbox', checked: true }), hasVideos = list.some(l => l.videos?.length);
   dialog(false, close => h('div', { class: 'stack' }, h('h2', {}, `Export ${plural(list.length, 'listing')}`),
-    h('p', {}, 'You get one file with all details and photos. Open it in Sub on another PC or Chrome profile.'),
+    h('p', {}, 'You get one file with all details, photos and videos. Open it in Sub on another PC or Chrome profile.'),
     h('p', { class: 'soft' }, 'It has no passwords, but anyone with the file can see these listings.'),
-    hasVideos && h('label', { class: 'opt' }, vids, 'Include videos (makes the file larger)'),
     h('div', { class: 'row' }, h('span', { class: 'grow' }), btn('Cancel', close), btn('Export', guard(async e => {
       e.target.disabled = true;
       e.target.textContent = 'Preparing...';
       try {
         const files = [], out = [];
-        for (const l of list) {
+        for (const [n, l] of list.entries()) {
+          e.target.textContent = `Preparing ${n + 1} of ${list.length}...`;
           const copy = structuredClone(l);
-          if (!vids.checked) copy.videos = [];
           for (const key of ['notes', 'repostingFrom']) delete copy[key];
           for (const m of [...(copy.photos || []), ...(copy.videos || [])]) {
             const blob = await db.get('blobs', `${l.id}/${m.id}`);
@@ -317,14 +344,16 @@ function exportDialog(list) {
         }
         const json = new Blob([JSON.stringify({ format: 'sub-listings', version: 1, exportedAt: Date.now(), listings: out })], { type: 'application/json' });
         const who = [...new Set(list.map(l => l.accountName))].join('-').replace(/[^\w-]+/g, '-').slice(0, 40);
-        save(await makeZip([{ name: 'listings.json', blob: json }, ...files]), `sub-listings-${who}-${new Date().toISOString().slice(0, 10)}.zip`);
+        const zip = await makeZip([{ name: 'listings.json', blob: json }, ...files]);
+        save(zip, `sub-listings-${who}-${new Date().toISOString().slice(0, 10)}.zip`);
+        log(`Exported ${list.length} listings`, { files: files.length, MB: Math.round(zip.size / 1e5) / 10, videos: out.reduce((n, l) => n + (l.videos?.length || 0), 0) });
         close();
       } finally { e.target.disabled = false; e.target.textContent = 'Export'; }
     }), 'primary'))));
 }
 function openFile() {
   const pick = h('input', { type: 'file', accept: '.zip' });
-  pick.onchange = guard(async () => { toast('Opening the file...'); const r = await importFile(pick.files[0]); S.tab = 'listings'; await load(); toast(`Added ${plural(r.added, 'listing')}.` + (r.skipped ? ` Skipped ${r.skipped} you already have.` : '')); });
+  pick.onchange = guard(async () => { toast('Opening the file...'); log('Opening a Sub file', { name: pick.files[0]?.name, MB: Math.round((pick.files[0]?.size || 0) / 1e5) / 10 }); const r = await importFile(pick.files[0]); log('File opened', r); S.tab = 'listings'; await load(); toast(`Added ${plural(r.added, 'listing')}.` + (r.skipped ? ` Skipped ${r.skipped} you already have.` : '')); });
   pick.click();
 }
 const MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'];
@@ -391,30 +420,76 @@ function activity() {
 }
 
 // ---- help ----
+const REPORT_ABOUT = 'The report has recent steps, errors, listing names and pictures of the Facebook page where a job failed. It has no passwords.';
 function help() {
+  const msgs = (S.care?.messages || []).slice(-5).reverse();
+  const state = m => m.status === 'sent' ? h('span', { class: 'tag done' }, 'Sent') : h('span', { class: 'tag waiting' }, m.status === 'sending' && !m.error ? 'Sending' : 'Not sent yet, Sub keeps trying');
   return [
-    h('div', { class: 'panel' }, h('h2', {}, 'Something went wrong?'),
+    SUPPORT_URL ? h('div', { class: 'panel' }, h('h2', {}, 'Customer care'),
+      h('p', {}, 'Tell us what went wrong. Sub sends a report with your message, so we can see where the problem is.'),
+      h('p', { class: 'soft' }, REPORT_ABOUT),
+      h('textarea', { id: 'care', rows: 4, maxLength: 5000, placeholder: 'What happened?', 'aria-label': 'Your message', value: S.careText, oninput: e => { S.careText = e.target.value; } }),
+      h('div', { class: 'row' }, btn(S.carePics.length ? `${plural(S.carePics.length, 'picture')} added` : 'Add pictures', pickPictures),
+        S.carePics.length ? btn('Remove pictures', () => { S.carePics = []; render(); }, 'link') : '', h('span', { class: 'grow' }), btn('Send', guard(sendCare), 'primary')),
+      msgs.length ? h('div', { class: 'grid' }, msgs.map(m => h('div', { class: 'item' }, h('div', { class: 'body' },
+        h('div', { class: 'line' }, h('b', {}, `Message ${m.ticket}`), state(m), h('span', { class: 'soft' }, when(m.createdAt))),
+        m.text && h('div', { class: 'note' }, m.text),
+        (m.replies || []).map(r => h('div', { class: 'reply' }, h('b', {}, `Reply, ${when(r.at)}`), h('div', { class: 'note' }, r.text))))))) : '',
+      h('div', {}, btn('Download report', guard(report), 'link')))
+    : h('div', { class: 'panel' }, h('h2', {}, 'Something went wrong?'),
       h('p', {}, 'Download the report and send the file to whoever gave you Sub.'),
-      h('p', { class: 'soft' }, 'It includes recent steps, errors, listing names and pictures of the Facebook page where a job failed. It has no passwords.'),
+      h('p', { class: 'soft' }, REPORT_ABOUT),
       h('div', {}, btn('Download report', guard(report), 'primary'))),
     h('div', { class: 'panel' }, h('h2', {}, 'Updates'), h('p', {}, `You have Sub ${VERSION}.`),
-      h('div', {}, btn('Check for updates', guard(async () => { const u = await ask('checkUpdate'); await load(); toast(u ? `Sub ${u} is ready. Double-click “Update Sub” on your desktop.` : 'You have the latest version.'); })))),
+      h('div', { class: 'row' }, btn('Check for updates', guard(async () => { const u = await ask('checkUpdate'); await load(); toast(u ? `Sub ${u} is ready. Click Update now.` : 'You have the latest version.'); })),
+        S.update && btn('Update now', runUpdate, 'primary')),
+      S.update && updateHelp()),
   ];
 }
 async function report() {
-  const { shots = [] } = await chrome.storage.local.get('shots');
-  const files = [];
-  for (const key of shots) { const blob = await db.get('blobs', key); if (blob) files.push({ name: `${key.replace('/', '-')}.jpg`, blob }); }
-  const body = { sub: VERSION, chrome: navigator.userAgent, at: new Date().toISOString(), account: S.account ? `...${S.account.id.slice(-4)}` : 'not logged in',
-    jobs: S.jobs.slice(-40).map(({ result, keys, accountId, accountName, ...j }) => j), listings: S.listings.length, logs: (await db.all('logs')).slice(-2500) };
-  save(await makeZip([{ name: 'report.json', blob: new Blob([JSON.stringify(body, null, 1)]) }, ...files]), `sub-report-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.zip`);
+  save(await buildReport(), `sub-report-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.zip`);
+  log('Report downloaded');
+}
+function pickPictures() {
+  const pick = h('input', { type: 'file', accept: 'image/*', multiple: true });
+  pick.onchange = guard(() => {
+    const files = [...S.carePics, ...pick.files];
+    if (files.length > 5) throw new Error('You can add up to 5 pictures.');
+    if (files.some(f => f.size > 15e6)) throw new Error('Each picture must be under 15 MB.');
+    S.carePics = files;
+    render();
+  });
+  pick.click();
+}
+/** Pictures go out as JPEG, at most 1800 pixels wide, like in the desktop app. */
+async function jpeg(file) {
+  const img = await createImageBitmap(file).catch(() => { throw new Error('One of the pictures could not be opened. Use a JPG or PNG picture.'); });
+  const k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = new OffscreenCanvas(Math.round(img.width * k), Math.round(img.height * k)), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  return c.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+}
+async function sendCare(e) {
+  if (!S.careText.trim() && !S.carePics.length && !await sure('Send only the report, without a message?', 'Send')) return;
+  e.target.disabled = true;
+  try {
+    const pictures = [];
+    for (const f of S.carePics) { const key = `care/${crypto.randomUUID()}`; await db.put('blobs', await jpeg(f), key); pictures.push(key); }
+    await ask('careSend', { text: S.careText, pictures });
+    S.careText = ''; S.carePics = [];
+    await load();
+    toast('Thank you. Your message is on its way. The reply shows here.');
+  } finally { e.target.disabled = false; }
 }
 
 // ---- data ----
 let loading = null;
 async function load() {
   [S.listings, S.jobs] = await Promise.all([db.all('listings'), db.all('jobs')]);
-  S.update = (await chrome.storage.local.get('update')).update || '';
+  const st = await chrome.storage.local.get(['update', 'care', 'updateClickedAt']);
+  S.update = st.update || '';
+  S.care = st.care || null;
+  S.updateStuck = !!(S.update && st.updateClickedAt && Date.now() - st.updateClickedAt > 3 * 60e3);
+  if (S.tab === 'help' && S.care?.unread && document.visibilityState === 'visible') ask('careSeen').catch(() => {});
   for (const id of S.selected) if (!S.listings.some(l => l.id === id)) S.selected.delete(id);
   render();
 }
@@ -423,6 +498,9 @@ async function account() {
   try { const a = await ask('account'); if (a?.id !== S.account?.id || a?.name !== S.account?.name) { S.account = a; render(); } } catch { /* starting */ }
 }
 chrome.runtime.onMessage.addListener(m => { if (m.op === 'changed') reload(); });
+chrome.storage.onChanged.addListener(c => { if (c.care || c.update) reload(); });
 addEventListener('focus', account);
 load().then(account);
 setInterval(account, 15000);
+setInterval(() => { if (S.update) reload(); }, 60000);   // notices an update that did not start
+log(`Opened ${PANEL ? 'over Facebook' : 'in a tab'}`, { version: VERSION, size: `${innerWidth}x${innerHeight}` });

@@ -35,7 +35,7 @@ const range = id => IDBKeyRange.bound(id + '/', id + '0', false, true);
 export const deleteBlobs = id => tx('blobs', 'readwrite', s => { s.delete(range(id)); });
 export async function removeListing(id) { await del('listings', id); await deleteBlobs(id); }
 
-const MAX_LOGS = 4000;
+const MAX_LOGS = 10000;
 export async function log(area, message, extra) {
   const entry = { at: new Date().toISOString(), area, message: String(message).slice(0, 1500), ...(extra ? { extra } : {}) };
   console.log(`[${area}]`, entry.message, extra || '');

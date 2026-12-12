@@ -2,9 +2,14 @@ import * as db from './db.js';
 import * as jobs from './jobs.js';
 import { currentAccount } from './browser.js';
 import { UPDATE_REPO } from './config.js';
+import * as care from './care.js';
 
 const UI = chrome.runtime.getURL('ui/');
 const VERSION = chrome.runtime.getManifest().version;
+
+// Everything that goes wrong ends up in the report.
+self.addEventListener('error', e => { db.log('error', `Background: ${e.message}`, { at: `${e.filename}:${e.lineno}` }); });
+self.addEventListener('unhandledrejection', e => { db.log('error', `Background: ${e.reason?.message || e.reason}`, { stack: String(e.reason?.stack || '').slice(0, 800) }); });
 
 // ---- where Sub shows: floating over the Facebook page, or in its own tab ----
 const APP = UI + 'app.html';
@@ -76,27 +81,35 @@ async function cleanModels() {
 }
 
 const newer = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-/** Only looks for a newer version. The "Update Sub" desktop shortcut installs it. */
+/** Only looks for a newer version. The Update now button installs it. */
 async function checkUpdate() {
   await chrome.storage.local.set({ updateCheckedAt: Date.now() });   // also after a failure, so it never retries every minute
   // The "latest" link forwards to the newest version. Unlike GitHub's API it has no hourly limit.
   const r = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest`, { cache: 'no-store' }).catch(() => null);
   const latest = r?.ok && (r.url.match(/\/releases\/tag\/v([\d.]+)$/) || [])[1];
-  if (!latest) throw new Error('Could not check for updates. Try again later.');
+  if (!latest) { await db.log('update', `Update check failed: ${r ? `${r.status} ${r.url}` : 'no internet'}`); throw new Error('Could not check for updates. Try again later.'); }
   const update = newer(latest, VERSION) ? latest : '';
   await chrome.storage.local.set({ update });
+  await db.log('update', update ? `Sub ${update} is out (this is ${VERSION})` : `Up to date (${VERSION})`);
   return update;
 }
-/** The Update file replaces this folder on disk; notice that and restart into the new version. */
+/** The updater replaces this folder on disk; notice that and restart into the new version. */
 async function reloadIfReplaced() {
   if (jobs.isBusy()) return;
   try {
     const m = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
-    if (newer(m.version, VERSION)) { await chrome.storage.local.set({ update: '', reopenTab: (await chrome.tabs.query({ url: APP })).length > 0 }); chrome.runtime.reload(); }
+    if (newer(m.version, VERSION)) { await db.log('update', `New files on disk: restarting from ${VERSION} into ${m.version}`); await chrome.storage.local.set({ update: '', reopenTab: (await chrome.tabs.query({ url: APP })).length > 0 }); chrome.runtime.reload(); }
   } catch { /* files are being replaced right now */ }
 }
 
-const ready = jobs.recover().then(cleanModels).catch(e => db.log('start', e.message));
+async function started() {
+  const { lastVersion } = await chrome.storage.local.get('lastVersion');
+  const p = await chrome.runtime.getPlatformInfo().catch(() => ({}));
+  await db.log('start', `Sub ${VERSION} started`, { os: p.os, arch: p.arch, chrome: navigator.userAgent, from: lastVersion || 'new install' });
+  if (lastVersion && lastVersion !== VERSION) await db.log('update', `Updated from ${lastVersion} to ${VERSION}`);
+  if (lastVersion !== VERSION) await chrome.storage.local.set({ lastVersion: VERSION, updateClickedAt: 0 });
+}
+const ready = started().then(() => jobs.recover()).then(cleanModels).catch(e => db.log('start', `Start problem: ${e.message}`));
 ready.then(reopen).catch(() => {});
 ready.then(() => jobs.tick());
 chrome.alarms.create('tick', { periodInMinutes: 1 });
@@ -105,6 +118,7 @@ chrome.alarms.onAlarm.addListener(async () => {
   await reloadIfReplaced();
   const { updateCheckedAt = 0 } = await chrome.storage.local.get('updateCheckedAt');
   if (Date.now() - updateCheckedAt > 6 * 3600e3) checkUpdate().catch(() => {});
+  care.tick().catch(e => db.log('care', `Customer care problem: ${e.message}`));
   jobs.tick();
 });
 
@@ -115,6 +129,7 @@ const fromPage = {
   published: () => { jobs.work.published = true; },
   isPublished: () => jobs.work.published,
 };
+const QUIET = new Set(['account', 'careSeen']);   // asked every few seconds
 const fromApp = {
   account: currentAccount,
   addJob: m => jobs.addJob(m.job),
@@ -127,12 +142,19 @@ const fromApp = {
   },
   cancelJob: m => jobs.cancelJob(m.id),
   checkUpdate: async () => { await reloadIfReplaced(); return checkUpdate(); },
+  careSend: m => care.send(m),
+  careSeen: () => care.seen(),
+  careCheck: () => care.tick(true),
 };
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   let handler;
   if (m.from === 'page') { if (jobs.work && sender.tab?.id === jobs.work.tabId) handler = fromPage[m.op]; }
   else if (m.from === 'app' && sender.url?.startsWith(UI)) handler = fromApp[m.op];
   if (!handler) { if (m.from) reply({ error: 'Sub is not running a job.' }); return; }
-  ready.then(() => handler(m, sender)).then(value => reply({ value: value ?? null }), e => reply({ error: e.message || String(e) }));
+  if (m.from === 'app' && !QUIET.has(m.op)) db.log('app', `Asked: ${m.op}`, m.op === 'addJob' ? { job: { ...m.job, keys: m.job?.keys?.length } } : m.op === 'cancelJob' || m.op === 'openIn' ? { id: m.id, where: m.where } : undefined);
+  ready.then(() => handler(m, sender)).then(value => reply({ value: value ?? null }), e => {
+    db.log(m.from, `${m.op} failed: ${e.message || e}`);
+    reply({ error: e.message || String(e) });
+  });
   return true;
 });

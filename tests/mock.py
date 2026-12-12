@@ -6,6 +6,8 @@ from PIL import Image
 
 LISTINGS = {}
 POSTS, DELETED = [], []
+CARE, REPLIES, CARE_DOWN = [], [], [False]   # the customer care web app
+FILES = {}
 BASE = dict(vehicle_type='Car/Truck', mileage='54000', body_style='SUV', exterior='Black', interior='Tan', condition='Excellent',
             fuel='Gasoline', transmission='Automatic transmission', description='Great car.\nOne owner & clean.', location='Dallas, Texas')
 def reset():
@@ -47,6 +49,9 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path == '/care-relay':
+            if CARE_DOWN[0]: self.send_response(503); self.send_header('Content-Length', '0'); self.end_headers(); return
+            CARE.append(data); return self.out('{"ok":true}', 'application/json')
         if self.path == '/del': LISTINGS.pop(data['id'], None); DELETED.append(data['id'])
         else:
             POSTS.append(data)
@@ -56,6 +61,8 @@ class H(BaseHTTPRequestHandler):
         u = urlsplit(self.path); q = parse_qs(unquote(u.query)); page = lambda b: self.out(f'<!doctype html><script>{JS}</script><body>{b}')
         if 'fbcdn' in self.headers['Host']:
             b = io.BytesIO(); n = int(''.join(c for c in u.path if c.isdigit())[-4:]); Image.new('RGB', (640, 480), (n % 255, 90, 150)).save(b, 'JPEG'); return self.out(b.getvalue(), 'image/jpeg')
+        if u.path == '/care-relay': return self.out(json.dumps({'ok': True, 'replies': REPLIES}), 'application/json')
+        if u.path.startswith('/test-file/'): return self.out(open(FILES[u.path], 'rb').read(), 'application/zip')
         if u.path == '/marketplace/you/selling':
             st = q.get('status[0]', [''])[0]; rows = ''
             for i, l in reversed(LISTINGS.items()):

@@ -61,3 +61,5 @@ label.opt{display:flex;gap:8px;align-items:center;cursor:pointer;flex-wrap:wrap}
 .job ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}.job li{display:flex;gap:10px;align-items:baseline}.job li>.grow{overflow-wrap:anywhere}
 @media(min-width:760px){.bar,nav,main>*,.sheet>*{width:min(880px,100%);margin-inline:auto}nav{justify-content:start}}
 #toast{position:fixed;bottom:90px;left:16px;right:16px;background:var(--ink);color:var(--bg);padding:10px 14px;z-index:99}
+textarea{resize:vertical}.note{white-space:pre-wrap;overflow-wrap:anywhere}.reply{margin-top:6px;padding:8px 10px;background:var(--pick);border-left:3px solid var(--main);display:grid;gap:2px}
+.vids{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}.vids video{width:100%;aspect-ratio:16/9;background:#000;display:block}

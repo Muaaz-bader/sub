@@ -11,7 +11,7 @@ const rec = (size, fill) => { const v = new DataView(new ArrayBuffer(size)); fil
 /** files: [{name, blob}] */
 export async function makeZip(files) {
   const total = files.reduce((n, f) => n + f.blob.size, 0);
-  if (total > 3.9e9 || files.length > 65000) throw new Error('That is too much for one file. Export fewer listings or leave videos out.');
+  if (total > 3.9e9 || files.length > 65000) throw new Error('That is too much for one file. Export fewer listings at a time.');
   const parts = [], central = [];
   let offset = 0;
   for (const f of files) {
