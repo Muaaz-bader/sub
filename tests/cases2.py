@@ -3,13 +3,9 @@ shot = lambda n: d.save_screenshot(os.path.join(os.environ['SHOTS'], n + '.png')
 def click(text):
     d.switch_to.window(app)
     d.execute_script('const b=[...document.querySelectorAll("button")].filter(x=>x.textContent.trim()===arguments[0]&&x.offsetParent);if(!b.length)throw Error("no button "+arguments[0]);b.pop().click()', text); time.sleep(.6)
-shot('0-empty'); click('Import'); click('Choose listings')
-for _ in range(40):
-    time.sleep(1); d.switch_to.window(app)
-    if 'Select all' in d.find_element(By.TAG_NAME, 'body').text: break
-shot('1-import'); check('scan shown in UI', 'Select all 3' in d.find_element(By.TAG_NAME, 'body').text)
-d.find_elements(By.CSS_SELECTOR, '.item .tick')[0].click(); time.sleep(.3)
-for el in d.find_elements(By.CSS_SELECTOR, '.item .tick')[1:]: pass
+shot('0-empty'); click('Import'); shot('1-import')
+body = d.find_element(By.TAG_NAME, 'body').text
+check('Import tab: Active, Sold, Both and Import all, no Choose listings', all(w in body for w in ('Active', 'Sold', 'Both', 'Import all', 'Schedule')) and 'Choose listings' not in body, body[:400])
 job({'type': 'import', 'mode': 'both'}); click('Listings'); time.sleep(1); shot('2-listings')
 # edits and photo order
 d.find_elements(By.CSS_SELECTOR, '.item footer button')[0].click(); time.sleep(1); shot('3-edit')

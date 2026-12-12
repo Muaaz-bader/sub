@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sub",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Import, post, repost and delete your Facebook Marketplace vehicle listings.",
   "web_accessible_resources": [{ "resources": ["ui/app.html"], "matches": ["https://*.facebook.com/*"] }],
   "minimum_chrome_version": "118",

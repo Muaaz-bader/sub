@@ -6,7 +6,7 @@ import { SETUP_URL, SUPPORT_URL } from '../src/config.js';
 
 const PANEL = location.search === '?panel';   // floating over Facebook
 const VERSION = chrome.runtime.getManifest().version;
-const S = { tab: 'listings', listings: [], jobs: [], account: null, update: '', selected: new Set(), q: '', owner: '', status: '', mode: 'active', pick: new Set(), scanJob: '',
+const S = { tab: 'listings', listings: [], jobs: [], account: null, update: '', selected: new Set(), q: '', owner: '', status: '', mode: 'active',
   care: null, careText: '', carePics: [] };
 
 // Everything the user does and sees goes into the log, so one report shows where a problem is.
@@ -291,30 +291,15 @@ function editDialog(id) {
 // ---- import ----
 function importTab() {
   const off = !S.account;
-  const mode = (v, text) => h('label', { class: S.mode === v ? 'on' : '' }, h('input', { type: 'radio', name: 'mode', checked: S.mode === v, onchange: () => { S.mode = v; S.scanJob = ''; S.pick.clear(); render(); } }), text);
-  const scan = S.jobs.find(j => j.id === S.scanJob), cards = scan?.status === 'finished' ? scan.result || [] : null;
-  const allOn = cards?.length && cards.every(c => S.pick.has(c.key));
+  const mode = (v, text) => h('label', { class: S.mode === v ? 'on' : '' }, h('input', { type: 'radio', name: 'mode', checked: S.mode === v, onchange: () => { S.mode = v; render(); } }), text);
   const start = guard(async job => { await ask('addJob', { job: { type: 'import', mode: S.mode, ...job } }); S.tab = 'activity'; await load(); });
   return [
     h('div', { class: 'panel' }, h('h2', {}, 'Import from Facebook'),
       h('p', { class: 'soft' }, off ? 'Log in to Facebook in this Chrome profile first.' : `From ${S.account.name}, the account open in Chrome now.`),
       h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Which listings' }, mode('active', 'Active'), mode('sold', 'Sold'), mode('both', 'Both')),
       h('div', { class: 'row' }, btn('Import all', () => start({}), 'primary', { disabled: off }),
-        btn('Choose listings', guard(async () => { S.pick.clear(); S.scanJob = await ask('addJob', { job: { type: 'scan', mode: S.mode } }); await load(); }), '', { disabled: off || scan?.status === 'waiting' || scan?.status === 'running' }),
         btn('Schedule', () => { const t = timing(false); dialog(false, close => h('div', { class: 'stack' }, h('h2', {}, 'Schedule an import'), t.view,
-          h('div', { class: 'row' }, h('span', { class: 'grow' }), btn('Cancel', close), btn('Schedule', guard(async () => { await start(t.read()); close(); }), 'primary')))); }, '', { disabled: off })),
-      scan && !cards && h('p', { class: 'soft' }, 'Looking at your listings. This can take a minute...'),
-      cards && scan.items[0].status !== 'done' && h('p', { class: 'badtext' }, scan.items[0].message),
-      cards && scan.items[0].status === 'done' && !cards.length && h('p', {}, 'No listings found.'),
-      cards?.length ? [
-        h('div', { class: 'row' }, h('label', { class: 'opt grow' }, h('input', { type: 'checkbox', checked: !!allOn, onchange: () => { for (const c of cards) allOn ? S.pick.delete(c.key) : S.pick.add(c.key); render(); } }), `Select all ${cards.length}`),
-          btn(`Import ${S.pick.size} selected`, () => start({ keys: [...S.pick] }), 'primary', { disabled: !S.pick.size })),
-        h('div', { class: 'grid' }, cards.map(c => {
-          const on = S.pick.has(c.key), toggle = () => { on ? S.pick.delete(c.key) : S.pick.add(c.key); render(); };
-          return h('div', { class: `item${on ? ' on' : ''}` }, h('input', { class: 'tick', type: 'checkbox', checked: on, 'aria-label': `Select ${c.title}`, onchange: toggle }),
-            h('img', { class: 'pic', alt: '', src: c.image || '', onclick: toggle }),
-            h('div', { class: 'body' }, h('b', {}, c.title), h('div', { class: 'line' }, h('span', {}, c.price), tag(c.status))));
-        }))] : ''),
+          h('div', { class: 'row' }, h('span', { class: 'grow' }), btn('Cancel', close), btn('Schedule', guard(async () => { await start(t.read()); close(); }), 'primary')))); }, '', { disabled: off }))),
     h('div', { class: 'panel' }, h('h2', {}, 'Move listings to another PC'),
       h('p', {}, 'Download all your listings in one file, then open that file in Sub on the other PC or Chrome profile.'),
       h('p', { class: 'soft' }, 'Listings that are already there are skipped.'),
