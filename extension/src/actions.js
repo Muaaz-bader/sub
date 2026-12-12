@@ -52,6 +52,7 @@ export async function deleteListing({ work, progress }, listing, fbId = listing.
   const d = { ...effective(listing), ...listing.details };   // what Facebook shows, not unposted edits
   const query = norm([d.year, d.make, d.model].join(' '));
   let seen = 0;
+  await db.log('delete', `Looking for ${query} ${d.price || ''}, Facebook ID ${fbId}`);
   for (const method of ['search', 'manage']) {
     const openList = async () => {
       await work.goto(SELLING);
@@ -64,14 +65,15 @@ export async function deleteListing({ work, progress }, listing, fbId = listing.
         progress(method === 'search' ? 'Searching for the old listing...' : 'Looking through your listings...');
         await openList();
         const card = await findCard(work, d, tried, method === 'search' ? 30000 : 120000, method === 'manage');
-        if (!card) break;
+        if (!card) { await db.log('delete', `${method}: no more cards like ${query} (${tried.size} opened)`); break; }
         tried.add(card.key);
         seen++;
         await work.openCard(card.index);
         let id = '';
         const end = Date.now() + 25000;
         while (!id && Date.now() < end) { await work.sleep(500); try { id = (await work.call('opened')).id; } catch { work.check(); } }
-        if (id !== fbId) { await db.log('delete', 'Skipped a similar listing: its Facebook ID is different.'); continue; }
+        await db.log('delete', `${method}: opened ${card.title} ${card.price}, Facebook ID ${id || 'not shown'}${id === fbId ? ' (the right one)' : ', not the right one'}`, { key: card.key });
+        if (id !== fbId) continue;
         progress('Deleting...');
         work.deleteStarted = true;
         await work.call('deleteOpened', fbId);

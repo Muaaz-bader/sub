@@ -213,7 +213,7 @@ function jobDialog(type, list) {
   const bad = type === 'delete' ? [] : list.filter(l => problems(l).length);
   const again = type === 'post' ? list.filter(l => (l.posts || []).some(p => p.accountId === S.account?.id) || (l.accountId === S.account?.id && l.status === 'active')) : [];
   const text = { post: `Post ${n} to ${S.account?.name}`, repost: `Repost ${n}`, delete: `Delete ${n} from Facebook` }[type];
-  const about = { post: '', repost: 'Each listing is posted again first. Then the old one is deleted.', delete: 'This removes them from Facebook. A copy stays saved in Sub.' }[type];
+  const about = { post: '', repost: 'Each old listing is deleted from Facebook first, then posted again. If posting fails, the listing stays saved in Sub, so you can post it again.', delete: 'This removes them from Facebook. A copy stays saved in Sub.' }[type];
   dialog(false, close => h('div', { class: 'stack' }, h('h2', {}, text), about && h('p', {}, about),
     again.length ? h('p', { class: 'warntext' }, `${plural(again.length, 'listing')} may already be on this account, so this could create duplicates.`) : '',
     bad.length ? h('p', { class: 'badtext' }, `Edit these first, because details are missing: ${bad.map(titleOf).join(', ')}.`) : '',

@@ -1,7 +1,7 @@
 // The diagnostic report: everything needed to find a problem from one file. It never contains passwords or cookies.
 import * as db from './db.js';
 import { makeZip } from './zip.js';
-import { problems, titleOf, orderedPhotos } from './util.js';
+import { problems, titleOf, orderedPhotos, effective } from './util.js';
 import { currentAccount } from './browser.js';
 
 const mask = id => (id ? `...${String(id).slice(-4)}` : '');
@@ -29,7 +29,7 @@ export async function buildReport({ shots: withShots = true } = {}) {
     customerCare: care ? { code: care.code, messages: (care.messages || []).map(({ text, replies, ...m }) => ({ ...m, replies: (replies || []).length })) } : null,
     settings: { ...settings, shots: (shots || []).length, accountsSeen: Object.keys(names || {}).length },
     counts: { listings: listings.length, jobs: jobs.length, logs: logs.length },
-    listings: listings.map(l => ({ id: l.id, title: titleOf(l), status: l.status, account: mask(l.accountId), fbId: l.fbId, awaitingId: !!l.awaitingId,
+    listings: listings.map(l => ({ id: l.id, title: titleOf(l), price: effective(l).price, status: l.status, account: mask(l.accountId), fbId: l.fbId, awaitingId: !!l.awaitingId,
       photos: orderedPhotos(l).length, savedPhotos: (l.photos || []).length, videos: (l.videos || []).length, missing: problems(l), notes: l.notes || [],
       edited: Object.keys(l.edits || {}), posts: (l.posts || []).map(p => ({ account: mask(p.accountId), at: p.at })), importedAt: l.importedAt, deletedAt: l.deletedAt })),
     jobs: jobs.sort((a, b) => a.createdAt - b.createdAt).slice(-100).map(({ result, keys, accountId, accountName, ...j }) => ({ ...j, account: mask(accountId), found: result?.length })),

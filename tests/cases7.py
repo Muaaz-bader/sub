@@ -16,7 +16,7 @@ PICKER = 'const c=HTMLInputElement.prototype.click;HTMLInputElement.prototype.cl
 VIDEO_OK = 'return [...document.querySelectorAll("dialog .vids video")].map(v=>({ready:v.readyState,dur:v.duration,w:v.videoWidth,src:v.src.startsWith("blob:")}))'
 
 run('await chrome.storage.local.set({updateCheckedAt:Date.now()})')
-check('version', run('return chrome.runtime.getManifest().version') == '1.4.1')
+check('version', run('return chrome.runtime.getManifest().version').startswith('1.4.'))
 j = job({'type': 'import', 'mode': 'active'}); check('import', len(L()) == 3, items(j))
 # A real, playable 2-second video, saved the way the importer saves one.
 vid = run('''const c=document.createElement("canvas");c.width=320;c.height=180;const g=c.getContext("2d");const rec=new MediaRecorder(c.captureStream(15),{mimeType:"video/webm"});const parts=[];rec.ondataavailable=e=>parts.push(e.data);

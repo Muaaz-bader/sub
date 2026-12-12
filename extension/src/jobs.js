@@ -123,7 +123,7 @@ async function runItem(job) {
       await failure(job.type, title, e);
     },
   };
-  let published = false;
+  let published = false, deletedOld = false;
   try {
     const now = await currentAccount();
     if (!now) throw new Error('Facebook is not logged in in this Chrome profile.');
@@ -148,41 +148,41 @@ async function runItem(job) {
       } else {
         const oldId = job.type === 'repost' ? listing.fbId : '';
         if (job.type === 'repost' && !oldId && listing.status !== 'deleted') throw new Error('Import this listing again before reposting it.');
+        if (oldId) {
+          // Repost deletes the old listing first, so Facebook never has two identical listings to tell apart.
+          // If posting then fails, the listing is still saved in Sub and can be posted again.
+          await set('running', 'Deleting the old listing...');
+          await deleteListing(ctx, listing, oldId);
+          deletedOld = true;
+          await db.update('listings', listing.id, l => { l.status = 'deleted'; l.fbId = ''; l.deletedAt = Date.now(); });
+          await db.log('repost', `Old listing deleted, posting again: ${item.title}`);
+          await set('running', 'Old listing deleted. Posting again...');
+        }
         try { await postListing(ctx, listing, { strict: job.type === 'repost' }); }
         finally {
           if (work.published) {
             published = true;
             await db.update('listings', listing.id, l => {
               l.posts = [...(l.posts || []), { accountId: job.accountId, name: job.accountName, at: Date.now() }];
-              if (job.type !== 'repost') return;
               // The new post's Facebook ID is unknown until the next import.
-              Object.assign(l, { status: 'reposted', fbId: '', awaitingId: true, repostingFrom: oldId });
+              if (job.type === 'repost') Object.assign(l, { status: 'reposted', fbId: '', awaitingId: true });
             });
           }
         }
-        message = 'Posted.';
-        if (oldId) {
-          await set('running', 'Posted. Deleting the old listing...');
-          await deleteListing(ctx, listing, oldId);
-          await db.update('listings', listing.id, l => { delete l.repostingFrom; });
-          message = 'Reposted, and the old listing was deleted.';
-        } else if (job.type === 'repost') await db.update('listings', listing.id, l => { delete l.repostingFrom; });
+        message = oldId ? 'Reposted: the old listing was deleted, then posted again.' : 'Posted.';
       }
     }
     await set('done', message);
     await db.log(job.type, `Done: ${item.title}`);
   } catch (e) {
     const stopped = e instanceof Stopped || running.stopped;
-    if (published) {
-      await db.update('listings', item.listingId, l => {
-        if (l.repostingFrom) { l.notes = ['Posted again, but the old listing is still on Facebook. Delete it there.']; delete l.repostingFrom; }
-      });
-      if (job.type === 'post') await set('done', 'Posted.');
-      else await set('check', `Posted, but the old listing was not deleted: ${e.message}`);
-    } else await set(stopped ? 'stopped' : 'failed', stopped ? 'Stopped.' : e.message);
+    const halfway = 'The listing is saved in Sub: select it and click Post to put it back on Facebook.';
+    if (published) await set('done', job.type === 'repost' ? 'Reposted.' : 'Posted.');
+    else if (deletedOld) await set(stopped ? 'stopped' : 'failed', stopped ? `Stopped after the old listing was deleted. ${halfway}` : `The old listing was deleted, but posting again did not work: ${e.message} ${halfway}`);
+    else await set(stopped ? 'stopped' : 'failed', stopped ? 'Stopped.' : e.message);
     if (stopped) await db.log(job.type, `Stopped: ${item.title}`);
     if (!stopped) await failure(job.type, item.title, e);
-    if (!stopped && job.type !== 'scan' && !(published && job.type === 'post')) notify(`${LABEL[job.type]}: ${item.title}`, published ? 'Posted, but the old listing needs checking.' : e.message);
+    if (!stopped && job.type !== 'scan' && !published) notify(`${LABEL[job.type]}: ${item.title}`, deletedOld ? 'The old listing was deleted, but posting again did not work. It is saved in Sub.' : e.message);
   } finally {
     await work?.close().catch(() => {});
     work = null;
