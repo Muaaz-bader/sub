@@ -7,6 +7,7 @@ from PIL import Image
 LISTINGS = {}
 POSTS, DELETED = [], []
 CARE, REPLIES, CARE_DOWN = [], [], [False]   # the customer care web app
+BROKEN = [0]   # this many Selling page loads show 2 cards, then Facebook's error page
 FILES = {}
 BASE = dict(vehicle_type='Car/Truck', mileage='54000', body_style='SUV', exterior='Black', interior='Tan', condition='Excellent',
             fuel='Gasoline', transmission='Automatic transmission', description='Great car.\nOne owner & clean.', location='Dallas, Texas')
@@ -71,6 +72,10 @@ class H(BaseHTTPRequestHandler):
                 img = '' if l.get('noimg') else f'<img width=80 src="https://scontent.fbcdn.net/{i}.jpg">'
                 rows += f'''<div class="r" data-t="{t.lower()}" style="border:1px solid;min-height:260px"><input type="checkbox" aria-label="Select Listing">{img}
 <div role="button" aria-label="{t}" onclick="op('{i}','{t}')">{t}</div><div>{l['price']}</div><div>{'Sold' if l['sold'] else 'Pending' if l.get('pending') else 'Active'}</div><div>Listed on 12/1</div><div>12 clicks on listing</div><div role="button" aria-label="More options for {t}">...</div></div>'''
+            if BROKEN[0] > 0:
+                BROKEN[0] -= 1
+                cut = [m for m in range(len(rows)) if rows.startswith('<div class="r"', m)]
+                rows = (rows[:cut[2]] if len(cut) > 2 else rows) + '<div><span>Sorry, something went wrong.</span></div>'
             return page(f'''<div role="main"><h1>Your listings</h1><input placeholder="Search your listings" id="s"><div role="button" aria-label="Manage listings">Manage</div>{rows}</div>
 <script>document.querySelector('#s').onkeydown=e=>{{if(e.key==='Enter')document.querySelectorAll('.r').forEach(r=>r.hidden=!r.dataset.t.includes(e.target.value.toLowerCase()))}};
 function op(i,t){{setTimeout(()=>{{const d=document.createElement('div');d.setAttribute('role','dialog');d.style='position:fixed;inset:60px;background:#fff;z-index:9';d.innerHTML='<h1>'+t+'</h1><a href="/marketplace/edit/?listing_id='+i+'" aria-label="Edit listing">Edit</a><div role="button" aria-label="Delete Marketplace Listing">Delete listing</div>';

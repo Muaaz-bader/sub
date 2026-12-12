@@ -120,12 +120,14 @@ const inventoryState = () => ({
   url: location.href, main: !!document.querySelector('[role="main"]'), cards: scan(false),
   empty: /you haven.t listed anything|you have no listings|no listings yet|no listings found|no results found|couldn.t find/i
     .test(document.querySelector('[role="main"]')?.innerText || ''),
+  // Facebook's own error page in place of the list. It is not the end of the list.
+  broken: $$('span,div,h1,h2').some(e => visible(e) && /^sorry, something went wrong\.?$/.test(low(e.textContent))),
 });
 const byText = (text, tags = 'span,div') => $$(tags).filter(e => low(e.textContent) === text).map(e => e.closest('[role="button"]')).find(b => b && visible(b));
 async function openManage(timeout = 20000) {
   try {
     await clickSafely(await until(() => $$('[aria-label="Manage listings" i]').find(visible) || byText('manage listings'), timeout));
-    await until(() => { const s = inventoryState(); return s.cards.length || s.empty; }, timeout);
+    await until(() => { const s = inventoryState(); return s.cards.length || s.empty || s.broken; }, timeout);
     return true;
   } catch { return false; }
 }
@@ -144,7 +146,7 @@ async function setFilter(word, timeout = 45000) {
     if (r.getAttribute('aria-checked') !== 'true') await clickSafely(r);
     await until(() => radios().some(x => x.getAttribute('aria-checked') === 'true'), timeout);
     await sleep(1500);
-    await until(() => { const s = inventoryState(); return s.cards.length || s.empty; }, timeout);
+    await until(() => { const s = inventoryState(); return s.cards.length || s.empty || s.broken; }, timeout);
     return true;
   } catch { return false; }
 }

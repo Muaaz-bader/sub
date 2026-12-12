@@ -51,7 +51,7 @@ export async function deleteListing({ work, progress }, listing, fbId = listing.
   if (!fbId) throw new Error('Sub does not know this listing’s Facebook ID. Import it again, then delete it.');
   const d = { ...effective(listing), ...listing.details };   // what Facebook shows, not unposted edits
   const query = norm([d.year, d.make, d.model].join(' '));
-  let seen = 0;
+  let seen = 0, broken = 0;
   await db.log('delete', `Looking for ${query} ${d.price || ''}, Facebook ID ${fbId}`);
   for (const method of ['search', 'manage']) {
     const openList = async () => {
@@ -64,7 +64,15 @@ export async function deleteListing({ work, progress }, listing, fbId = listing.
       for (let attempt = 0; attempt < 8; attempt++) {
         progress(method === 'search' ? 'Searching for the old listing...' : 'Looking through your listings...');
         await openList();
-        const card = await findCard(work, d, tried, method === 'search' ? 30000 : 120000, method === 'manage');
+        let card;
+        try { card = await findCard(work, d, tried, method === 'search' ? 30000 : 120000, method === 'manage'); }
+        catch (e) {
+          if (e.message !== FACEBOOK_BROKE || ++broken > 3) throw e;
+          await db.log('delete', `Facebook showed "Sorry, something went wrong"; waiting ${20 * broken} s, then trying again`);
+          await work.sleep(20000 * broken);
+          attempt--;
+          continue;
+        }
         if (!card) { await db.log('delete', `${method}: no more cards like ${query} (${tried.size} opened)`); break; }
         tried.add(card.key);
         seen++;
@@ -88,6 +96,7 @@ export async function deleteListing({ work, progress }, listing, fbId = listing.
   throw new Error(seen ? 'Similar listings were found, but none with the right Facebook ID. Nothing was deleted.' : 'This listing was not found on Facebook.');
 }
 
+const FACEBOOK_BROKE = 'Facebook keeps showing "Sorry, something went wrong" instead of your listings. Nothing was deleted. Try again in 10 to 15 minutes.';
 async function findCard(work, vehicle, tried, timeout, scroll) {
   const end = Date.now() + timeout;
   const price = parseNumber(vehicle.price);
@@ -95,6 +104,7 @@ async function findCard(work, vehicle, tried, timeout, scroll) {
   let idle = 0, height = -1;
   while (Date.now() < end && idle < 6) {
     const state = await work.call('inventoryState');
+    if (state.broken) throw new Error(FACEBOOK_BROKE);
     const raw = await work.call('scan', false);
     const hits = keyedCards(raw).filter(c => sameVehicle(vehicle, c) && !tried.has(c.key)).sort((a, b) => rank(a) - rank(b));
     if (hits.length) return hits[0];

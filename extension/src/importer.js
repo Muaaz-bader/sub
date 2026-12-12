@@ -14,6 +14,7 @@ async function prepare(work, mode, everything = false) {
       await work.goto(`${SELLING}?state=LIVE&status[0]=${status}`);
       await work.until(async () => {
         const s = await state();
+        if (s.broken) return true;   // the list walk waits and reloads
         return new URL(s.url).searchParams.get('status[0]') === status && (s.cards.length ? right(s) : s.empty && mode === 'active');
       }, mode === 'active' ? 90000 : 25000);
       return true;
@@ -27,11 +28,21 @@ async function prepare(work, mode, everything = false) {
 }
 const keep = (mode, filtered) => c => mode === 'both' || filtered || (mode === 'sold' ? c.status === 'sold' : c.status !== 'sold');
 
-/** Shared scroll loop. visit(cards) returns true to rescan from a fresh page, false to keep scrolling, null to finish. */
-async function walk(work, accept, visit) {
-  let idle = 0, height = -1, y = -1;
+export const FACEBOOK_DOWN = 'Facebook keeps showing "Sorry, something went wrong" instead of your listings.';
+/** Shared scroll loop. visit(cards) returns true to rescan from a fresh page, false to keep scrolling, null to finish.
+ *  reopen() loads the list again when Facebook shows its error page instead of the listings. */
+async function walk(work, accept, visit, reopen) {
+  let idle = 0, height = -1, y = -1, broken = 0;
   while (idle < 4) {
     work.check();
+    if ((await work.call('inventoryState')).broken) {
+      if (++broken > 4) throw new Error(FACEBOOK_DOWN);
+      await db.log('import', `Facebook showed "Sorry, something went wrong"; waiting ${20 * broken} s, then loading the list again (try ${broken} of 4)`);
+      await work.sleep(20000 * broken);
+      await reopen();
+      idle = 0; height = y = -1;
+      continue;
+    }
     const cards = keyedCards(await work.call('scan', true)).filter(accept);
     const again = await visit(cards);
     if (again === null) return;
@@ -41,12 +52,13 @@ async function walk(work, accept, visit) {
     idle = s.height <= height && s.y <= y ? idle + 1 : 0;
     height = s.height; y = s.y;
   }
+  await db.log('import', 'Reached the end of the list');
 }
 
 /** Quick look: what is listed, without opening anything. */
 export async function scanCards({ work, progress }, { mode }) {
   const found = new Map();
-  const look = filtered => walk(work, keep(mode, filtered), async cards => {
+  const look = (filtered, reopen) => walk(work, keep(mode, filtered), async cards => {
     for (const { index, ...c } of cards) {
       const old = found.get(c.key);
       if (!old) found.set(c.key, { ...c, status: c.status === 'sold' || mode === 'sold' ? 'sold' : 'active' });
@@ -54,12 +66,12 @@ export async function scanCards({ work, progress }, { mode }) {
     }
     progress(`Found ${found.size} listings...`);
     return false;
-  });
-  const filtered = await prepare(work, mode);
-  await look(filtered);
+  }, reopen);
+  let filtered = await prepare(work, mode);
+  await look(filtered, async () => { filtered = await prepare(work, mode); });
   const first = found.size;
   // Facebook's own filter can leave listings out (pending ones, for example), so check the full list too.
-  if (filtered) { await prepare(work, mode, true); await look(false); }
+  if (filtered) { await prepare(work, mode, true); await look(false, () => prepare(work, mode, true)); }
   await db.log('import', `Found ${found.size} (${first} in the first list)`);
   return [...found.values()];
 }
@@ -90,12 +102,18 @@ export async function runImport({ work, progress, problem }, { mode, keys }, acc
     await work.sleep(800);
     return true;
   };
-  await walk(work, c => keep(mode, filtered)(c), visit);
-  // Facebook's own filter can leave listings out (pending ones, for example), so check the full list too.
-  if (filtered && !(wanted && [...wanted].every(k => done.has(k)))) {
-    everything = true;
-    filtered = await prepare(work, mode, true);
-    await walk(work, c => keep(mode, filtered)(c), visit);
+  const reopen = async () => { filtered = await prepare(work, mode, everything); };
+  try {
+    await walk(work, c => keep(mode, filtered)(c), visit, reopen);
+    // Facebook's own filter can leave listings out (pending ones, for example), so check the full list too.
+    if (filtered && !(wanted && [...wanted].every(k => done.has(k)))) {
+      everything = true;
+      filtered = await prepare(work, mode, true);
+      await walk(work, c => keep(mode, filtered)(c), visit, reopen);
+    }
+  } catch (e) {
+    if (e.message !== FACEBOOK_DOWN) throw e;
+    throw new Error(`${FACEBOOK_DOWN} ${saved} listing${saved === 1 ? ' was' : 's were'} imported before that. Wait 10 to 15 minutes, then import again. Listings you already have are updated, not doubled.`);
   }
   await db.log('import', `Saw ${seen.size} listings`, { cards: [...seen].map(([k, s]) => `${k} (${s})`) });
   const missing = wanted ? [...wanted].filter(k => !done.has(k)).length : 0;

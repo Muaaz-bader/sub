@@ -103,7 +103,10 @@ async function reloadIfReplaced() {
 }
 
 async function started() {
-  const { lastVersion } = await chrome.storage.local.get('lastVersion');
+  const { lastVersion, startLoggedAt = 0 } = await chrome.storage.local.get(['lastVersion', 'startLoggedAt']);
+  // Chrome stops and restarts Sub's background every few minutes when idle; log a start only now and then.
+  if (lastVersion === VERSION && Date.now() - startLoggedAt < 3600e3) return;
+  await chrome.storage.local.set({ startLoggedAt: Date.now() });
   const p = await chrome.runtime.getPlatformInfo().catch(() => ({}));
   await db.log('start', `Sub ${VERSION} started`, { os: p.os, arch: p.arch, chrome: navigator.userAgent, from: lastVersion || 'new install' });
   if (lastVersion && lastVersion !== VERSION) await db.log('update', `Updated from ${lastVersion} to ${VERSION}`);
