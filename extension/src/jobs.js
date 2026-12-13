@@ -166,6 +166,8 @@ async function runItem(job) {
               l.posts = [...(l.posts || []), { accountId: job.accountId, name: job.accountName, at: Date.now() }];
               // The new post's Facebook ID is unknown until the next import.
               if (job.type === 'repost') Object.assign(l, { status: 'reposted', fbId: '', awaitingId: true });
+              // A listing from a file now belongs to this account; the next import finds its Facebook ID.
+              else if (l.status === 'notposted') Object.assign(l, { status: 'active', accountId: job.accountId, accountName: job.accountName, fbId: '', awaitingId: true });
             });
           }
         }

@@ -40,7 +40,7 @@ main{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}main
 .body{flex:1;min-width:0;display:grid;gap:2px}.body b{font-weight:600;overflow-wrap:anywhere}.line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .item footer button{padding:4px 10px;font-size:13px}
 .tag{font-size:12px;color:var(--main);white-space:nowrap}.tag::before{content:"";display:inline-block;width:7px;height:7px;background:currentColor;margin-right:5px}
-.tag.sold,.tag.waiting,.tag.stopped{color:var(--soft)}.tag.deleted,.tag.failed{color:var(--bad)}.tag.reposted,.tag.check,.tag.missed{color:var(--warn)}
+.tag.notposted,.tag.sold,.tag.waiting,.tag.stopped{color:var(--soft)}.tag.deleted,.tag.failed{color:var(--bad)}.tag.reposted,.tag.check,.tag.missed{color:var(--warn)}
 .warntext{color:var(--warn);font-size:13px}.badtext{color:var(--bad)}
 .actions{position:sticky;bottom:0;margin-top:auto;background:var(--bg);border-top:2px solid var(--main);padding:10px 16px;display:grid;gap:8px}.actions .row button{flex:1 1 auto;padding:6px 8px;font-size:13px}
 .empty{padding:56px 24px;justify-items:start;border:0}

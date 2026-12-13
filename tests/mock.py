@@ -7,6 +7,7 @@ from PIL import Image
 LISTINGS = {}
 POSTS, DELETED = [], []
 CARE, REPLIES, CARE_DOWN = [], [], [False]   # the customer care web app
+NOCOLOR = [False]   # this account's form has no Exterior/Interior color fields
 BROKEN = [0]   # this many Selling page loads show 2 cards, then Facebook's error page
 FILES = {}
 BASE = dict(vehicle_type='Car/Truck', mileage='54000', body_style='SUV', exterior='Black', interior='Tan', condition='Excellent',
@@ -35,7 +36,7 @@ def form(v, title):
     inp = lambda l, k: f'<p><label><span>{l}</span><input data-k="{k}" value="{v.get(k, "")}"></label></p>'
     return f'''<div role="main"><h1>{title}</h1><input type="file" multiple accept="image/*" id="f">
 {combo('Vehicle type', 'vehicle_type')}{combo('Year', 'year')}{combo('Make', 'make')}{inp('Model', 'model')}{inp('Mileage', 'mileage')}{inp('Price', 'price')}
-{combo('Body style', 'body_style')}{combo('Exterior color', 'exterior')}{combo('Interior color', 'interior')}
+{combo('Body style', 'body_style')}{'' if NOCOLOR[0] else combo('Exterior color', 'exterior') + combo('Interior color', 'interior')}
 <p><label><input type="checkbox" aria-label="This vehicle has a clean title.">This vehicle has a clean title.</label></p>
 {combo('Vehicle condition', 'condition')}{combo('Fuel type', 'fuel')}{combo('Transmission', 'transmission')}{inp('Location', 'location')}
 <p><label><span>Description</span><textarea data-k="description">{v.get('description', '')}</textarea></label></p>

@@ -462,7 +462,9 @@ async function selectCombo(label, desired, fallback, exactOnly = false) {
 }
 async function closeMenus() { if ($$('[role="listbox"],[role="menu"]').some(visible)) await native.press('Escape').catch(() => {}); }
 async function fillColor(label, value, strict) {
-  if (!value) return '';
+  // Some accounts' forms have no color fields: then skip them and go on.
+  if (!await until(() => combo(label), 5000).catch(() => null)) { log(`${label} skipped: this account's form has no ${label} field.`); return ''; }
+  if (!value) throw new Error(`this account's form asks for it, but the listing has none. Add it on the Edit page.`);
   try { return await selectCombo(label, value, strict ? '' : 'Gray'); }
   catch (e) { await closeMenus(); if (strict) throw e; log(`${label} skipped: ${e.message}`); return ''; }
 }

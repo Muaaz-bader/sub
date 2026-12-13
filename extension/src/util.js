@@ -109,7 +109,7 @@ export const titleOf = l => { const d = effective(l); return norm([d.year, d.mak
 export function problems(l) {
   const d = effective(l), out = [];
   const car = !/^(other|motorcycle(\/bike)?|motorbike|bike|power sport|boat|trailer|motorhome\/caravan|commercial\/industrial)$/.test(low(d.vehicle_type));
-  for (const f of ['vehicle_type', 'year', 'make', 'model', 'mileage', 'price', 'exterior_color', 'interior_color'])
+  for (const f of ['vehicle_type', 'year', 'make', 'model', 'mileage', 'price'])
     if (!norm(d[f])) out.push(FIELDS[f]);
   if (car && !norm(d.body_style)) out.push(FIELDS.body_style);
   if (norm(d.mileage) && !((parseNumber(d.mileage) ?? 0) > 300)) out.push('Mileage must be over 300');

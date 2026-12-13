@@ -67,7 +67,7 @@ function save(blob, name) {
 }
 
 // ---- layout ----
-const STATUS = { active: 'Active', sold: 'Sold', deleted: 'Deleted, copy saved', reposted: 'Reposted', running: 'Running', waiting: 'Waiting', done: 'Done',
+const STATUS = { notposted: 'Not posted', active: 'Active', sold: 'Sold', deleted: 'Deleted, copy saved', reposted: 'Reposted', running: 'Running', waiting: 'Waiting', done: 'Done',
   failed: 'Failed', stopped: 'Stopped', check: 'Needs checking', missed: 'Missed' };
 const DOING = { import: 'Importing', scan: 'Finding listings', post: 'Posting', repost: 'Reposting', delete: 'Deleting' };
 const TYPE = { import: 'Import', scan: 'Find listings', post: 'Post', repost: 'Repost', delete: 'Delete' };
@@ -143,7 +143,7 @@ function listings() {
     h('div', { class: 'tools' },
       h('input', { id: 'q', type: 'search', placeholder: 'Search', 'aria-label': 'Search listings', value: S.q, oninput: e => { S.q = e.target.value; render(); } }),
       owners.size > 1 && select('owner', 'Account', 'owner', [['', 'All accounts'], ...owners]),
-      select('status', 'Status', 'status', [['', 'All statuses'], ...['active', 'sold', 'deleted', 'reposted'].map(s => [s, STATUS[s]])])),
+      select('status', 'Status', 'status', [['', 'All statuses'], ...['notposted', 'active', 'sold', 'deleted', 'reposted'].map(s => [s, STATUS[s]])])),
     h('div', { class: 'row pad' },
       h('label', { class: 'opt grow' }, h('input', { type: 'checkbox', checked: !!pickAll, onchange: () => { for (const l of list) pickAll ? S.selected.delete(l.id) : S.selected.add(l.id); render(); } }), `Select all ${list.length}`),
       chosen.length ? h('span', { class: 'soft' }, `${chosen.length} selected`) : ''),
@@ -369,10 +369,10 @@ export async function importFile(file) {
       }
       return out;
     };
-    const rec = { id, uid: uid || crypto.randomUUID(), accountId, accountName: text(l.accountName) || 'Another account', fbId, editUrl: '', awaitingId: !!l.awaitingId,
-      status: ['active', 'sold', 'deleted', 'reposted'].includes(l.status) ? l.status : 'active', details: known(l.details), edits: known(l.edits),
-      photos: await media(l.photos), videos: await media(l.videos), listedDate: text(l.listedDate), clicks: Number(l.clicks) || null, notes: [], importedAt: Date.now(),
-      posts: (Array.isArray(l.posts) ? l.posts : []).map(p => ({ accountId: text(p?.accountId, 30), name: text(p?.name), at: Number(p?.at) || 0 })) };
+    // A listing from a file is not on Facebook for this PC yet: no old account, status or ID. Posting it makes it Active.
+    const rec = { id, uid: uid || crypto.randomUUID(), accountId: '', accountName: 'From a file', fbId: '', editUrl: '', awaitingId: false,
+      status: 'notposted', details: known(l.details), edits: known(l.edits),
+      photos: await media(l.photos), videos: await media(l.videos), listedDate: '', clicks: null, notes: [], importedAt: Date.now(), posts: [] };
     const order = (Array.isArray(l.photoOrder) ? l.photoOrder : []).filter(p => rec.photos.some(x => x.id === p));
     if (order.length) rec.photoOrder = order;
     await db.put('listings', rec);
