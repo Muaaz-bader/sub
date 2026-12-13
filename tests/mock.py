@@ -7,7 +7,8 @@ from PIL import Image
 LISTINGS = {}
 POSTS, DELETED = [], []
 CARE, REPLIES, CARE_DOWN = [], [], [False]   # the customer care web app
-NOCOLOR = [False]   # this account's form has no Exterior/Interior color fields
+NOCOLOR = [False]
+PETROL = [False]   # this account's form says Petrol, not Gasoline (e.g. a Pakistan account)   # this account's form has no Exterior/Interior color fields
 BROKEN = [0]   # this many Selling page loads show 2 cards, then Facebook's error page
 FILES = {}
 BASE = dict(vehicle_type='Car/Truck', mileage='54000', body_style='SUV', exterior='Black', interior='Tan', condition='Excellent',
@@ -31,7 +32,7 @@ document.addEventListener('keydown',e=>{const lb=$('#lb'); if(!lb)return; if(e.k
 def form(v, title):
     opts = {'Vehicle type': ['Car/Truck', 'Motorcycle', 'Other'], 'Year': [str(y) for y in range(2026, 2000, -1)], 'Make': ['Toyota', 'Honda', 'Ford'],
             'Body style': ['Coupe', 'SUV', 'Sedan', 'Other'], 'Exterior color': ['Black', 'Gray', 'Red', 'Tan'], 'Interior color': ['Black', 'Gray', 'Tan'],
-            'Vehicle condition': ['Excellent', 'Very good', 'Good'], 'Fuel type': ['Gasoline', 'Diesel', 'Other'], 'Transmission': ['Automatic transmission', 'Manual transmission']}
+            'Vehicle condition': ['Excellent', 'Very good', 'Good'], 'Fuel type': ['Diesel', 'Electric', 'Petrol', 'Other'] if PETROL[0] else ['Gasoline', 'Diesel', 'Other'], 'Transmission': ['Automatic transmission', 'Manual transmission']}
     combo = lambda l, k: f'<p><label role="combobox" tabindex="0" onclick=\'menu(this,{json.dumps(opts[l])})\'><span>{l}</span><span class="v" data-k="{k}">{v.get(k, "")}</span></label></p>'
     inp = lambda l, k: f'<p><label><span>{l}</span><input data-k="{k}" value="{v.get(k, "")}"></label></p>'
     return f'''<div role="main"><h1>{title}</h1><input type="file" multiple accept="image/*" id="f">

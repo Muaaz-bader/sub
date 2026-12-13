@@ -438,6 +438,9 @@ async function openCombo(label) {
 async function selectCombo(label, desired, fallback, exactOnly = false) {
   const wanted = [desired];
   if (label === 'Body style' && low(desired) === 'saloon') wanted.push('Sedan');
+  // Some countries' forms say Petrol instead of Gasoline: they are the same fuel.
+  if (label === 'Fuel type' && low(desired) === 'gasoline') wanted.push('Petrol');
+  if (label === 'Fuel type' && low(desired) === 'petrol') wanted.push('Gasoline');
   if (fallback && label !== 'Vehicle type') wanted.push(fallback);
   let last, offered = [];
   for (const candidate of wanted.filter(norm)) {
@@ -486,6 +489,8 @@ const same = (key, a, b) => {
   if (key === 'price' || key === 'mileage') return number(a) === number(b);
   if (key === 'description') { const n = v => norm(String(v ?? '').normalize('NFC').replace(/[​﻿]/g, '')); return n(a) === n(b); }
   if (key === 'vehicle_type' && low(a).startsWith('car') && low(b).startsWith('car')) return true;
+  const fuel = v => (low(v) === 'petrol' ? 'gasoline' : low(v));
+  if (key === 'fuel_type') return fuel(a) === fuel(b);
   return low(a) === low(b);
 };
 async function stays(check, ms) {
@@ -667,7 +672,8 @@ async function fillAndPublish(d, { strict }) {
   }
   if (condition) entered.vehicle_condition = condition;
   for (const [key, label, fallback] of [['fuel_type', 'Fuel type', 'Other'], ['transmission', 'Transmission', 'Automatic transmission']]) {
-    try { await selectCombo(label, d[key], strict ? '' : fallback); entered[key] = d[key]; }
+    // Remember what was actually picked (Petrol, or the fallback), so the check before Next expects that.
+    try { entered[key] = await selectCombo(label, d[key], strict ? '' : fallback); }
     catch (e) { await closeMenus(); if (strict) throw new Error(`${label}: ${e.message}`); log(`${label}: ${e.message}`); }
   }
   if (d.description) {
@@ -684,7 +690,7 @@ async function fillAndPublish(d, { strict }) {
     return fillInput(key, label, value);
   };
   const expected = { vehicle_type: d.vehicle_type, year: d.year, make: d.make, model: d.model, mileage: d.mileage, price: d.price,
-    body_style: bodyStyle, vehicle_condition: condition, fuel_type: d.fuel_type, transmission: d.transmission, vin: d.vin,
+    body_style: bodyStyle, vehicle_condition: condition, fuel_type: entered.fuel_type || '', transmission: entered.transmission || '', vin: d.vin,
     clean_title: !strict || d.clean_title ? (wantClean ? 'Yes' : 'No') : '', description: d.description };
   const verified = new Set();
   const review = async (stage, { later = false, deferDescription = false } = {}) => {
